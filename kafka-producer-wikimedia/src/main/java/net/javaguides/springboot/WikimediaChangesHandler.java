@@ -5,6 +5,8 @@ import com.launchdarkly.eventsource.MessageEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
+import org.springframework.util.concurrent.ListenableFuture;
 
 public class WikimediaChangesHandler implements EventHandler {
 
@@ -30,9 +32,24 @@ public class WikimediaChangesHandler implements EventHandler {
 
     @Override
     public void onMessage(String s, MessageEvent messageEvent) throws Exception {
-        LOGGER.info(String.format("event data -> %s", messageEvent.getData()));
+        String payload = messageEvent.getData();
+        ListenableFuture<SendResult<String, String>> future;
+        try {
+            future = kafkaTemplate.send(topic, payload);
+        } catch (RuntimeException exception) {
+            logPublishFailure(exception);
+            return;
+        }
 
-        kafkaTemplate.send(topic, messageEvent.getData());
+        future.addCallback(result -> {
+            var metadata = result.getRecordMetadata();
+            LOGGER.debug("Published Wikimedia event to topic={}, partition={}, offset={}",
+                    metadata.topic(), metadata.partition(), metadata.offset());
+        }, this::logPublishFailure);
+    }
+
+    private void logPublishFailure(Throwable failure) {
+        LOGGER.error("Failed to publish Wikimedia event to topic={}", topic, failure);
     }
 
     @Override
