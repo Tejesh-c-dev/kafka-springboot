@@ -1,18 +1,18 @@
 package net.javaguides.springboot;
 
-import net.javaguides.springboot.entity.WikimediaData;
 import net.javaguides.springboot.repository.WikimediaDataRepository;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 
 @Service
 public class KafkaDatabaseConsumer {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(KafkaDatabaseConsumer.class);
-
-    private WikimediaDataRepository dataRepository;
+    private final WikimediaDataRepository dataRepository;
 
     public KafkaDatabaseConsumer(WikimediaDataRepository dataRepository) {
         this.dataRepository = dataRepository;
@@ -22,13 +22,20 @@ public class KafkaDatabaseConsumer {
             topics = "${spring.kafka.topic.name}",
             groupId = "${spring.kafka.consumer.group-id}"
     )
-    public void consume(String eventMessage){
-
-        LOGGER.info(String.format("Event message received -> %s", eventMessage));
-
-        WikimediaData wikimediaData = new WikimediaData();
-        wikimediaData.setWikiEventData(eventMessage);
-
-        dataRepository.save(wikimediaData);
+    public void consume(byte[] value) {
+        if (value == null) {
+            throw new IllegalArgumentException("Missing Kafka value");
+        }
+        String eventMessage;
+        try {
+            eventMessage = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(value)).toString();
+        } catch (CharacterCodingException ex) {
+            throw new IllegalArgumentException("Invalid Kafka UTF-8", ex);
+        }
+        byte[] eventId = WikimediaEventIdExtractor.extract(eventMessage);
+        dataRepository.insertIfAbsent(eventId, eventMessage);
     }
 }

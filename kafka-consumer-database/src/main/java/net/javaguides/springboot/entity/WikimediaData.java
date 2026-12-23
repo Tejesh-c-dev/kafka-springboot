@@ -10,8 +10,17 @@ public class WikimediaData {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Nullable only for unresolved historical rows. The migration owns the unique index.
+    @Column(name = "event_id", length = 255)
+    private byte[] eventId;
+
     @Lob
+    @Column(name = "wiki_event_data")
     private String wikiEventData;
+
+    public byte[] getEventId() {
+        return eventId == null ? null : eventId.clone();
+    }
 
     public Long getId() {
         return id;
