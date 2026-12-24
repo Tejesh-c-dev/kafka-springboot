@@ -1,8 +1,11 @@
 package net.javaguides.springboot;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.listener.MessageListenerContainer;
@@ -11,9 +14,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OutputCaptureExtension.class)
 class WikimediaSchemaTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final MessageListenerContainer listener = mock(MessageListenerContainer.class);
@@ -37,19 +42,21 @@ class WikimediaSchemaTest {
     }
 
     @Test
-    void startsOnlyAfterVerification() {
+    void startsOnlyAfterVerification(CapturedOutput output) {
         try (var context = context()) {
             context.refresh();
             var order = inOrder(jdbc, listener);
             order.verify(jdbc).queryForList(contains("information_schema.statistics"));
             order.verify(listener).start();
+            assertThat(output.getAll()).containsOnlyOnce("DATABASE_SCHEMA_VERIFIED")
+                    .containsPattern("INFO.*DATABASE_SCHEMA_VERIFIED table=wikimedia_recentchange");
         }
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"table", "id", "event", "payload", "length", "binary", "primary", "missing",
             "prefix", "composite", "other", "wrong", "functional"})
-    void driftPreventsListenerStartup(String drift) {
+    void driftPreventsListenerStartup(String drift, CapturedOutput output) {
         switch (drift) {
             case "table" -> columns.clear();
             case "id" -> columns.set(0, Map.of("DATA_TYPE", "bigint", "COLUMN_NAME", "id"));
@@ -61,7 +68,7 @@ class WikimediaSchemaTest {
             case "missing" -> keys.remove(1);
             case "prefix" -> keys.set(1, Map.of("INDEX_NAME", "uk_event", "COLUMN_NAME", "event_id", "SUB_PART", 10));
             case "composite" -> keys.add(Map.of("INDEX_NAME", "uk_event", "COLUMN_NAME", "id"));
-            case "other" -> keys.add(Map.of("INDEX_NAME", "uk_other", "COLUMN_NAME", "wiki_event_data"));
+            case "other" -> keys.add(Map.of("INDEX_NAME", "SECRET_INDEX", "COLUMN_NAME", "wiki_event_data"));
             case "wrong" -> keys.set(1, Map.of("INDEX_NAME", "wrong", "COLUMN_NAME", "id"));
             case "functional" -> keys.add(Map.of("INDEX_NAME", "expression"));
         }
@@ -69,6 +76,7 @@ class WikimediaSchemaTest {
             assertThatThrownBy(context::refresh).hasRootCauseInstanceOf(IllegalStateException.class)
                     .hasStackTraceContaining("wikimedia_recentchange");
             verify(listener, never()).start();
+            assertThat(output.getAll()).doesNotContain("DATABASE_SCHEMA_VERIFIED", "SECRET_INDEX");
         }
     }
 }

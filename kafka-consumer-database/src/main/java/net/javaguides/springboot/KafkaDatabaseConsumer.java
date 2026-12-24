@@ -1,7 +1,6 @@
 package net.javaguides.springboot;
 
 import net.javaguides.springboot.repository.WikimediaDataRepository;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 
 import java.nio.ByteBuffer;
@@ -18,24 +17,29 @@ public class KafkaDatabaseConsumer {
         this.dataRepository = dataRepository;
     }
 
-    @KafkaListener(
-            topics = "${spring.kafka.topic.name}",
-            groupId = "${spring.kafka.consumer.group-id}"
-    )
+    static final class InvalidEvent extends IllegalArgumentException {
+        InvalidEvent(String reason) {
+            super(reason);
+        }
+    }
+
     public void consume(byte[] value) {
         if (value == null) {
-            throw new IllegalArgumentException("Missing Kafka value");
+            throw new InvalidEvent("Missing Kafka value");
         }
         String eventMessage;
+        byte[] eventId;
         try {
             eventMessage = StandardCharsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(value)).toString();
+            eventId = WikimediaEventIdExtractor.extract(eventMessage);
         } catch (CharacterCodingException ex) {
-            throw new IllegalArgumentException("Invalid Kafka UTF-8", ex);
+            throw new InvalidEvent("Invalid Kafka UTF-8");
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidEvent(ex.getMessage());
         }
-        byte[] eventId = WikimediaEventIdExtractor.extract(eventMessage);
         dataRepository.insertIfAbsent(eventId, eventMessage);
     }
 }

@@ -1,5 +1,6 @@
 package net.javaguides.springboot;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.kafka.listener.CommonContainerStoppingErrorHandler;
@@ -15,7 +16,10 @@ import static org.mockito.Mockito.*;
 class KafkaErrorHandlerConfigTest {
     @Test
     void registersOneHandlerAndStopsWithoutRecoveringTheFailure() {
-        try (var context = new AnnotationConfigApplicationContext(KafkaErrorHandlerConfig.class)) {
+        try (var context = new AnnotationConfigApplicationContext()) {
+            context.registerBean(SimpleMeterRegistry.class, SimpleMeterRegistry::new);
+            context.register(ConsumerMetrics.class, KafkaErrorHandlerConfig.class);
+            context.refresh();
             CommonErrorHandler handler = context.getBean(CommonErrorHandler.class);
             assertThat(handler).isInstanceOf(CommonContainerStoppingErrorHandler.class);
             var container = mock(MessageListenerContainer.class);

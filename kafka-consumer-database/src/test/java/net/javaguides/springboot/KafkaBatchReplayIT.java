@@ -1,5 +1,6 @@
 package net.javaguides.springboot;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import net.javaguides.springboot.repository.WikimediaDataRepository;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -70,7 +71,8 @@ class KafkaBatchReplayIT {
         var factory = new DefaultKafkaConsumerFactory<>(KafkaTestUtils.consumerProps(GROUP, "false", broker),
                 new StringDeserializer(), new ByteArrayDeserializer());
         var container = new KafkaMessageListenerContainer<>(factory, props);
-        container.setCommonErrorHandler(new KafkaErrorHandlerConfig().kafkaErrorHandler());
+        container.setCommonErrorHandler(new KafkaErrorHandlerConfig().kafkaErrorHandler(
+                new ConsumerMetrics(new SimpleMeterRegistry())));
         var stopped = new CountDownLatch(1);
         container.setApplicationEventPublisher(event -> {
             if (event instanceof ConsumerStoppedEvent) {

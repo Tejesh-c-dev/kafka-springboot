@@ -1,5 +1,7 @@
 package net.javaguides.springboot;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -10,6 +12,7 @@ import java.util.Map;
 @Component
 @Lazy(false)
 final class WikimediaSchema implements InitializingBean {
+    private static final Logger LOG = LoggerFactory.getLogger(WikimediaSchema.class);
     private final JdbcTemplate jdbc;
 
     WikimediaSchema(JdbcTemplate jdbc) {
@@ -45,7 +48,8 @@ final class WikimediaSchema implements InitializingBean {
         require(keys.size() == 2 && keys.stream().allMatch(k -> k.get("SUB_PART") == null)
                         && keys.stream().anyMatch(k -> "PRIMARY".equals(k.get("INDEX_NAME")) && "id".equals(k.get("COLUMN_NAME")))
                         && keys.stream().anyMatch(k -> !"PRIMARY".equals(k.get("INDEX_NAME")) && "event_id".equals(k.get("COLUMN_NAME"))),
-                "require only PRIMARY KEY (id) and full UNIQUE (event_id), found " + keys);
+                "require only PRIMARY KEY (id) and full UNIQUE (event_id), key parts found: " + keys.size());
+        LOG.info("DATABASE_SCHEMA_VERIFIED table=wikimedia_recentchange");
     }
 
     private static boolean column(Map<String, Object> row, String name, String type) {

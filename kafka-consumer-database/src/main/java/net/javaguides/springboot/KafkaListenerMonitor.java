@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataAccessException;
+import org.springframework.kafka.event.ConsumerStartedEvent;
 import org.springframework.kafka.event.ContainerStoppedEvent;
 import org.springframework.kafka.listener.CommonContainerStoppingErrorHandler;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
@@ -16,6 +17,11 @@ import java.util.List;
 
 public class KafkaListenerMonitor extends CommonContainerStoppingErrorHandler {
     private static final Logger LOGGER = LoggerFactory.getLogger(KafkaListenerMonitor.class);
+    private final ConsumerMetrics metrics;
+
+    KafkaListenerMonitor(ConsumerMetrics metrics) {
+        this.metrics = metrics;
+    }
 
     @Override
     public void handleRemaining(Exception ex, List<ConsumerRecord<?, ?>> records,
@@ -37,6 +43,10 @@ public class KafkaListenerMonitor extends CommonContainerStoppingErrorHandler {
         while (cause instanceof ListenerExecutionFailedException && cause.getCause() != null) {
             cause = cause.getCause();
         }
+        // The publication site already logged this failure with the send cause.
+        if (cause instanceof KafkaRecoveryListener.DltPublicationFailure) {
+            return;
+        }
         String category = record == null ? "consumer" : "listener";
         if (cause instanceof DataAccessException || cause instanceof TransactionException) {
             category = "database";
@@ -50,9 +60,19 @@ public class KafkaListenerMonitor extends CommonContainerStoppingErrorHandler {
     }
 
     @EventListener
+    public void onStarted(ConsumerStartedEvent event) {
+        MessageListenerContainer container = event.getSource(MessageListenerContainer.class);
+        if (container.isRunning()) {
+            LOGGER.info("KAFKA_LISTENER_STARTED listener={} group={}",
+                    container.getListenerId(), container.getGroupId());
+        }
+    }
+
+    @EventListener
     public void onStopped(ContainerStoppedEvent event) {
         MessageListenerContainer container = event.getSource(MessageListenerContainer.class);
         if (!container.isInExpectedState()) {
+            metrics.listenerStops.increment();
             LOGGER.error("KAFKA_LISTENER_STOPPED listener={} group={} Check failure and retention before restarting",
                     container.getListenerId(), container.getGroupId());
         }
